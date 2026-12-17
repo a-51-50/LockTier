@@ -24,6 +24,8 @@ internal static class FleetDashboardHtml
     --rail: #0B0B0E;
     --surface: #111115;
     --surface-alt: #16161C;
+    --card-bg: linear-gradient(180deg, #121216 0%, #0E0E12 100%);
+    --status-bg: #08080A;
     --hairline: rgba(236, 234, 228, 0.11);
     --hairline-strong: rgba(236, 234, 228, 0.24);
     --ink: #ECEAE4;
@@ -40,6 +42,27 @@ internal static class FleetDashboardHtml
     --serif: Georgia, 'Bodoni MT', 'Times New Roman', serif;
     --sans: 'Segoe UI Variable', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
     --mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  }
+  [data-theme="light"] {
+    --canvas: #F5F3EE;
+    --rail: #EFECE5;
+    --surface: #FFFFFF;
+    --surface-alt: #F0EDE6;
+    --card-bg: linear-gradient(180deg, #FFFFFF 0%, #FAF8F4 100%);
+    --status-bg: #EAE6DD;
+    --hairline: rgba(18, 18, 22, 0.11);
+    --hairline-strong: rgba(18, 18, 22, 0.24);
+    --ink: #121215;
+    --ink-sec: #4A4843;
+    --ink-muted: #78746D;
+    --cta: #121215;
+    --cta-ink: #F7F5F0;
+    --emerald: #1E7E58;
+    --emerald-soft: rgba(30, 126, 88, 0.12);
+    --ruby: #B0303B;
+    --ruby-soft: rgba(176, 48, 59, 0.12);
+    --amber: #9E772E;
+    --amber-soft: rgba(158, 119, 46, 0.12);
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
@@ -224,7 +247,7 @@ internal static class FleetDashboardHtml
     gap: 18px;
   }
   .card {
-    background: linear-gradient(180deg, #121216 0%, #0E0E12 100%);
+    background: var(--card-bg);
     border: 1px solid var(--hairline);
     border-radius: 3px;
     padding: 20px 22px;
@@ -313,7 +336,7 @@ internal static class FleetDashboardHtml
     align-items: center;
     justify-content: space-between;
     padding: 0 24px;
-    background: #08080A;
+    background: var(--status-bg);
     border-top: 1px solid var(--hairline);
     font-size: 10px;
     letter-spacing: 0.08em;
@@ -339,7 +362,8 @@ internal static class FleetDashboardHtml
       <span class="brand-sub">Enterprise Fleet Console · Self-Hosted Client VPC</span>
     </div>
     <div class="auth-bar">
-      <input id="token" type="password" placeholder="Fleet Bearer Token" style="width:240px" />
+      <button id="themeToggle" class="btn" type="button" onclick="toggleTheme()">Light Mode</button>
+      <input id="token" type="password" placeholder="Fleet Bearer Token" style="width:220px" />
       <button class="btn btn-primary" onclick="saveAndLoad()">Connect</button>
     </div>
   </header>
@@ -484,6 +508,19 @@ let activeFilter = 'all';
 const tokInput = document.getElementById('token');
 tokInput.value = sessionStorage.getItem('is_fleet_tok') || '';
 
+function applyTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  localStorage.setItem('is_fleet_theme', theme);
+  const btn = document.getElementById('themeToggle');
+  if (btn) btn.textContent = theme === 'light' ? 'Dark Mode' : 'Light Mode';
+  if (typeof render === 'function') render();
+}
+function toggleTheme() {
+  const cur = document.documentElement.getAttribute('data-theme') || 'dark';
+  applyTheme(cur === 'light' ? 'dark' : 'light');
+}
+applyTheme(localStorage.getItem('is_fleet_theme') || 'dark');
+
 function openView(name, el) {
   document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
   if (el) el.classList.add('active');
@@ -543,22 +580,29 @@ async function exportCompliance() {
 }
 
 function drawGraphs(nodes, ok, bad, off) {
+  const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+  const ink = isLight ? '#121215' : '#ECEAE4';
+  const inkSec = isLight ? '#4A4843' : '#A6A39B';
+  const track = isLight ? 'rgba(18,18,22,0.10)' : 'rgba(236,234,228,0.10)';
+  const axis = isLight ? 'rgba(18,18,22,0.20)' : 'rgba(236,234,228,0.18)';
+  const dlpColor = isLight ? '#121215' : '#ECEAE4';
+
   const total = Math.max(1, nodes.length);
   const layers = [
     { label: 'OS Firewall Shield', count: nodes.filter(n => n.firewallOn).length, color: '#2D9B70' },
     { label: 'Privacy DNS (DoH)', count: nodes.filter(n => n.privacyOn).length, color: '#2D9B70' },
     { label: 'ThreatShield Block', count: nodes.filter(n => n.threatBlockOn).length, color: '#C9A25B' },
-    { label: '2-Way AI PII DLP', count: nodes.filter(n => n.dlpOn).length, color: '#ECEAE4' },
+    { label: '2-Way AI PII DLP', count: nodes.filter(n => n.dlpOn).length, color: dlpColor },
   ];
   let svg = '';
   layers.forEach((l, i) => {
     const y = 14 + i * 38;
     const pct = nodes.length ? Math.round((l.count * 100) / total) : 0;
     const w = Math.max(4, Math.round((pct / 100) * 280));
-    svg += `<text x="0" y="${y + 12}" fill="#A6A39B" font-size="11.5" font-family="Segoe UI, sans-serif">${l.label}</text>`;
-    svg += `<rect x="155" y="${y + 5}" width="280" height="5" rx="1" fill="rgba(236,234,228,0.10)" />`;
+    svg += `<text x="0" y="${y + 12}" fill="${inkSec}" font-size="11.5" font-family="Segoe UI, sans-serif">${l.label}</text>`;
+    svg += `<rect x="155" y="${y + 5}" width="280" height="5" rx="1" fill="${track}" />`;
     if (pct > 0) svg += `<rect x="155" y="${y + 5}" width="${w}" height="5" rx="1" fill="${l.color}" />`;
-    svg += `<text x="515" y="${y + 12}" text-anchor="end" fill="#ECEAE4" font-size="11.5" font-weight="600">${pct}% (${l.count}/${nodes.length})</text>`;
+    svg += `<text x="515" y="${y + 12}" text-anchor="end" fill="${ink}" font-size="11.5" font-weight="600">${pct}% (${l.count}/${nodes.length})</text>`;
   });
   document.getElementById('coverageChart').innerHTML = svg;
 
@@ -569,14 +613,14 @@ function drawGraphs(nodes, ok, bad, off) {
     { name: 'Degraded', val: bad, color: '#C8414B' },
     { name: 'Offline', val: off, color: '#C9A25B' },
   ];
-  let pSvg = '<line x1="20" y1="138" x2="400" y2="138" stroke="rgba(236,234,228,0.18)" stroke-width="1" />';
+  let pSvg = `<line x1="20" y1="138" x2="400" y2="138" stroke="${axis}" stroke-width="1" />`;
   cols.forEach((c, i) => {
     const x = 58 + i * 124;
     const h = c.val > 0 ? Math.max(10, Math.round((c.val / maxP) * 96)) : 4;
     const y = 138 - h;
-    pSvg += `<rect x="${x}" y="${y}" width="54" height="${h}" rx="2" fill="${c.val > 0 ? c.color : 'rgba(236,234,228,0.08)'}" />`;
-    pSvg += `<text x="${x + 27}" y="${y - 8}" text-anchor="middle" fill="#ECEAE4" font-size="13" font-family="Georgia, serif">${c.val}</text>`;
-    pSvg += `<text x="${x + 27}" y="158" text-anchor="middle" fill="#A6A39B" font-size="10.5" letter-spacing="1">${c.name.toUpperCase()}</text>`;
+    pSvg += `<rect x="${x}" y="${y}" width="54" height="${h}" rx="2" fill="${c.val > 0 ? c.color : track}" />`;
+    pSvg += `<text x="${x + 27}" y="${y - 8}" text-anchor="middle" fill="${ink}" font-size="13" font-family="Georgia, serif">${c.val}</text>`;
+    pSvg += `<text x="${x + 27}" y="158" text-anchor="middle" fill="${inkSec}" font-size="10.5" letter-spacing="1">${c.name.toUpperCase()}</text>`;
   });
   document.getElementById('postureChart').innerHTML = pSvg;
 }
