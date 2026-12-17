@@ -2,181 +2,643 @@
 // Copyright (c) 2026 a-51-50. All rights reserved. Commercial Enterprise module — see LICENSE-COMMERCIAL.md.
 namespace Ironshroud.Fleet;
 
+/// <summary>
+/// Self-contained luxury Enterprise Fleet Console HTML/CSS/SVG UI.
+/// Styled in IronShroud's Italian Quiet Luxury aesthetic (matte obsidian, warm alabaster-platinum,
+/// hairline architectural seams, Mineral Emerald &amp; Venetian Ruby status jewels) with multi-section
+/// navigation, live SVG compliance &amp; block telemetry graphs, endpoint inspection, and 1-click
+/// SOC2 / ISO 27001 / GDPR Compliance Evidence export.
+/// </summary>
 internal static class FleetDashboardHtml
 {
     public const string Page = """
-        <!DOCTYPE html>
-        <html lang="en">
-        <head>
-          <meta charset="utf-8" />
-          <meta name="viewport" content="width=device-width, initial-scale=1" />
-          <title>IronShroud Enterprise Fleet Console</title>
-          <style>
-            :root { --bg:#080c12; --card:#101722; --border:#1e293b; --text:#f1f5f9; --muted:#94a3b8; --green:#10b981; --red:#ef4444; --amber:#f59e0b; --accent:#38bdf8; }
-            * { box-sizing:border-box; margin:0; padding:0; }
-            body { font-family:Inter,'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); padding:28px; }
-            .wrap { max-width:1240px; margin:0 auto; }
-            header { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px; margin-bottom:24px; border-bottom:1px solid var(--border); padding-bottom:16px; }
-            .brand { display:flex; align-items:center; gap:12px; }
-            .dot { width:12px; height:12px; border-radius:50%; background:var(--green); box-shadow:0 0 12px var(--green); }
-            .dot.warn { background:var(--red); box-shadow:0 0 12px var(--red); }
-            h1 { font-size:20px; letter-spacing:0.3px; }
-            .sub { color:var(--muted); font-size:12px; margin-top:2px; }
-            .auth-bar { display:flex; gap:8px; align-items:center; }
-            input, button { background:#0f172a; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px 12px; font-size:13px; }
-            button { cursor:pointer; font-weight:600; }
-            button.primary { background:#0ea5e9; border-color:#0ea5e9; color:#020617; }
-            .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:14px; margin-bottom:22px; }
-            .kpi { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; }
-            .kpi-label { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:0.7px; }
-            .kpi-val { font-size:28px; font-weight:700; margin-top:6px; }
-            .green { color:var(--green); } .red { color:var(--red); } .amber { color:var(--amber); }
-            .toolbar { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px; align-items:center; }
-            .pill { display:inline-block; padding:3px 9px; border-radius:999px; font-size:11px; font-weight:700; letter-spacing:0.3px; }
-            .pill.on { background:rgba(16,185,129,0.16); color:#34d399; border:1px solid rgba(16,185,129,0.4); }
-            .pill.off { background:rgba(239,68,68,0.16); color:#f87171; border:1px solid rgba(239,68,68,0.4); }
-            .pill.offline { background:rgba(245,158,11,0.16); color:#fbbf24; border:1px solid rgba(245,158,11,0.4); }
-            .table-wrap { background:var(--card); border:1px solid var(--border); border-radius:12px; overflow-x:auto; }
-            table { width:100%; border-collapse:collapse; font-size:13px; }
-            th, td { padding:12px 14px; text-align:left; border-bottom:1px solid var(--border); white-space:nowrap; }
-            th { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:0.6px; background:#0d1420; }
-            .empty { text-align:center; padding:42px; color:var(--muted); }
-          </style>
-        </head>
-        <body>
-          <div class="wrap">
-            <header>
-              <div class="brand">
-                <div id="fleetDot" class="dot"></div>
-                <div>
-                  <h1>IronShroud Enterprise Fleet Console</h1>
-                  <div class="sub">Self-Hosted Zero-Cloud Compliance Monitor · Client VPC Only</div>
-                </div>
-              </div>
-              <div class="auth-bar">
-                <input id="tokenInput" type="password" placeholder="Fleet Bearer Token" />
-                <button class="primary" onclick="saveTokenAndLoad()">Connect</button>
-              </div>
-            </header>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>IronShroud — Enterprise Fleet Console</title>
+<style>
+  :root {
+    --canvas: #09090B;
+    --rail: #0B0B0E;
+    --surface: #111115;
+    --surface-alt: #16161C;
+    --hairline: rgba(236, 234, 228, 0.11);
+    --hairline-strong: rgba(236, 234, 228, 0.24);
+    --ink: #ECEAE4;
+    --ink-sec: #A6A39B;
+    --ink-muted: #6F6C66;
+    --cta: #ECEAE4;
+    --cta-ink: #0A0A0D;
+    --emerald: #2D9B70;
+    --emerald-soft: rgba(45, 155, 112, 0.14);
+    --ruby: #C8414B;
+    --ruby-soft: rgba(200, 65, 75, 0.15);
+    --amber: #C9A25B;
+    --amber-soft: rgba(201, 162, 91, 0.14);
+    --serif: Georgia, 'Bodoni MT', 'Times New Roman', serif;
+    --sans: 'Segoe UI Variable', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+    --mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  .shell {
+    display: grid;
+    grid-template-rows: 54px 1fr 28px;
+    grid-template-columns: 248px 1fr;
+    min-height: 100vh;
+    background: radial-gradient(circle at 80% 0%, rgba(236,234,228,0.03), transparent 45%), var(--canvas);
+  }
+  .topbar {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 24px;
+    background: var(--rail);
+    border-bottom: 1px solid var(--hairline);
+    gap: 16px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .brand-mark {
+    width: 10px;
+    height: 10px;
+    border: 1.5px solid var(--ink);
+    transform: rotate(45deg);
+    display: inline-block;
+  }
+  .brand-title {
+    font-family: var(--serif);
+    font-size: 20px;
+    font-weight: 400;
+    letter-spacing: 0.03em;
+  }
+  .brand-sep { width: 1px; height: 14px; background: var(--hairline-strong); }
+  .brand-sub {
+    font-size: 9.5px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--ink-muted);
+  }
+  .auth-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  input[type=password], input[type=text] {
+    background: var(--canvas);
+    border: 1px solid var(--hairline-strong);
+    color: var(--ink);
+    border-radius: 2px;
+    padding: 7px 11px;
+    font-size: 12px;
+    font-family: var(--sans);
+    outline: none;
+  }
+  input:focus { border-color: var(--ink); }
+  .btn {
+    border: 1px solid var(--hairline-strong);
+    background: var(--surface-alt);
+    color: var(--ink);
+    border-radius: 2px;
+    padding: 7px 14px;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+  .btn:hover { border-color: var(--ink); background: #1E1E26; }
+  .btn-primary {
+    background: var(--cta);
+    border-color: var(--cta);
+    color: var(--cta-ink);
+  }
+  .btn-primary:hover { background: #F7F5F0; border-color: #F7F5F0; color: var(--cta-ink); }
+  .btn.active {
+    background: var(--cta);
+    border-color: var(--cta);
+    color: var(--cta-ink);
+  }
 
-            <section class="kpis">
-              <div class="kpi"><div class="kpi-label">Total Endpoints</div><div id="kTotal" class="kpi-val">0</div></div>
-              <div class="kpi"><div class="kpi-label">All Defenses Active</div><div id="kCompliant" class="kpi-val green">0</div></div>
-              <div class="kpi"><div class="kpi-label">Degraded / Defense Off</div><div id="kDegraded" class="kpi-val red">0</div></div>
-              <div class="kpi"><div class="kpi-label">Offline (&gt;5 min)</div><div id="kOffline" class="kpi-val amber">0</div></div>
-              <div class="kpi"><div class="kpi-label">Blocks (24h)</div><div id="kBlocks" class="kpi-val">0</div></div>
-            </section>
+  /* SIDEBAR */
+  .sidebar {
+    background: var(--rail);
+    border-right: 1px solid var(--hairline);
+    padding: 22px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  .nav-group {
+    padding: 0 22px 6px;
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--ink-muted);
+  }
+  .nav-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 22px;
+    color: var(--ink-sec);
+    border-left: 2px solid transparent;
+    cursor: pointer;
+    font-family: var(--serif);
+    font-size: 15.5px;
+    letter-spacing: 0.02em;
+    transition: all 0.18s ease;
+  }
+  .nav-item:hover {
+    color: var(--ink);
+    background: rgba(236, 234, 228, 0.03);
+    border-left-color: rgba(236, 234, 228, 0.3);
+  }
+  .nav-item.active {
+    color: var(--ink);
+    background: rgba(236, 234, 228, 0.06);
+    border-left-color: var(--ink);
+  }
+  .nav-pill {
+    font-family: var(--sans);
+    font-size: 10px;
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+  }
 
-            <div class="toolbar">
-              <input id="searchBox" type="text" placeholder="Filter hostname / OS..." oninput="render()" />
-              <button onclick="setFilter('all')">All</button>
-              <button onclick="setFilter('compliant')">Compliant</button>
-              <button onclick="setFilter('degraded')">Degraded</button>
-              <button onclick="setFilter('offline')">Offline</button>
-              <button onclick="loadFleet()">Refresh</button>
-              <button class="primary" onclick="exportCompliance()">Export Compliance Evidence (SOC2 / ISO 27001)</button>
-            </div>
+  /* STAGE */
+  .stage {
+    padding: 30px 38px 44px;
+    overflow-y: auto;
+  }
+  .container {
+    max-width: 1180px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+  }
+  .section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .page-title {
+    font-family: var(--serif);
+    font-size: 28px;
+    font-weight: 400;
+    letter-spacing: 0.01em;
+  }
+  .kicker {
+    font-size: 9.5px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--ink-muted);
+  }
+  .grid-5 {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 14px;
+  }
+  .grid-2 {
+    display: grid;
+    grid-template-columns: 1.25fr 1fr;
+    gap: 18px;
+  }
+  .card {
+    background: linear-gradient(180deg, #121216 0%, #0E0E12 100%);
+    border: 1px solid var(--hairline);
+    border-radius: 3px;
+    padding: 20px 22px;
+  }
+  .kpi-label {
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--ink-muted);
+    margin-bottom: 8px;
+  }
+  .kpi-val {
+    font-family: var(--serif);
+    font-size: 32px;
+    font-weight: 400;
+    line-height: 1.05;
+    font-variant-numeric: tabular-nums;
+  }
+  .kpi-sub { font-size: 11px; color: var(--ink-sec); margin-top: 6px; }
+  .val-ok { color: #6AD2A6; }
+  .val-bad { color: #E8A2A8; }
+  .val-warn { color: #DEC082; }
 
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Status</th><th>Hostname</th><th>OS</th><th>Version</th>
-                    <th>Firewall</th><th>Privacy DNS</th><th>Threat Block</th><th>PII DLP</th>
-                    <th>Blocks (24h)</th><th>Last Seen (UTC)</th>
-                  </tr>
-                </thead>
-                <tbody id="rows">
-                  <tr><td colspan="10" class="empty">Enter your Fleet Bearer Token and click Connect to view endpoints.</td></tr>
-                </tbody>
-              </table>
-            </div>
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .toolbar-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  table { width: 100%; border-collapse: collapse; }
+  th {
+    text-align: left;
+    padding: 10px 12px;
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--ink-muted);
+    border-bottom: 1px solid var(--hairline-strong);
+  }
+  td {
+    padding: 12px;
+    border-bottom: 1px solid var(--hairline);
+    font-size: 12.5px;
+    color: var(--ink);
+  }
+  tr:hover td { background: rgba(236, 234, 228, 0.025); }
+  .mono { font-family: var(--mono); font-size: 11.5px; color: var(--ink-sec); }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 9px;
+    border-radius: 2px;
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    border: 1px solid var(--hairline-strong);
+  }
+  .b-ok { background: var(--emerald-soft); border-color: rgba(45,155,112,0.45); color: #6AD2A6; }
+  .b-bad { background: var(--ruby-soft); border-color: rgba(200,65,75,0.5); color: #E8A2A8; }
+  .b-off { background: rgba(236,234,228,0.06); color: var(--ink-muted); }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+  .code-block {
+    background: var(--canvas);
+    border: 1px solid var(--hairline);
+    border-radius: 2px;
+    padding: 12px 14px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--ink-sec);
+    overflow-x: auto;
+    white-space: pre-wrap;
+    margin-top: 8px;
+  }
+  .statusbar {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 24px;
+    background: #08080A;
+    border-top: 1px solid var(--hairline);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    color: var(--ink-muted);
+  }
+  .err { color: #E8A2A8; font-size: 12px; min-height: 18px; }
+  .hidden { display: none !important; }
+  @media (max-width: 980px) {
+    .shell { grid-template-columns: 1fr; }
+    .sidebar { display: none; }
+    .grid-5 { grid-template-columns: repeat(2, 1fr); }
+    .grid-2 { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark"></span>
+      <span class="brand-title">IronShroud</span>
+      <span class="brand-sep"></span>
+      <span class="brand-sub">Enterprise Fleet Console · Self-Hosted Client VPC</span>
+    </div>
+    <div class="auth-bar">
+      <input id="token" type="password" placeholder="Fleet Bearer Token" style="width:240px" />
+      <button class="btn btn-primary" onclick="saveAndLoad()">Connect</button>
+    </div>
+  </header>
+
+  <aside class="sidebar">
+    <div>
+      <div class="nav-group">Fleet Operations</div>
+      <div class="nav-item active" data-view="overview" onclick="openView('overview', this)"><span>Fleet Overview</span><span id="navTotal" class="nav-pill">0</span></div>
+      <div class="nav-item" data-view="endpoints" onclick="openView('endpoints', this)"><span>Endpoints &amp; Health</span><span id="navBad" class="nav-pill">0</span></div>
+      <div class="nav-item" data-view="compliance" onclick="openView('compliance', this)"><span>Compliance &amp; SOC2</span><span class="nav-pill">SHA-256</span></div>
+    </div>
+    <div>
+      <div class="nav-group">Private Infrastructure</div>
+      <div class="nav-item" data-view="infra" onclick="openView('infra', this)"><span>Sovereign Architecture</span><span class="nav-pill">VPC</span></div>
+    </div>
+  </aside>
+
+  <main class="stage">
+    <!-- OVERVIEW VIEW -->
+    <div class="container" id="view-overview">
+      <div class="section-head">
+        <div>
+          <div class="kicker">Zero-Cloud Enterprise Visibility</div>
+          <h1 class="page-title">Fleet Compliance Overview</h1>
+        </div>
+        <div class="toolbar-group">
+          <button class="btn" onclick="loadFleet()">Refresh</button>
+          <button class="btn btn-primary" onclick="exportCompliance()">Export SOC2 / ISO27001</button>
+        </div>
+      </div>
+
+      <div id="err" class="err"></div>
+
+      <div class="grid-5">
+        <div class="card"><div class="kpi-label">Total Endpoints</div><div class="kpi-val" id="kTotal">0</div><div class="kpi-sub">Registered workstations</div></div>
+        <div class="card"><div class="kpi-label">All Defenses Active</div><div class="kpi-val val-ok" id="kOk">0</div><div class="kpi-sub">9/9 layers verified</div></div>
+        <div class="card"><div class="kpi-label">Degraded / Off</div><div class="kpi-val val-bad" id="kBad">0</div><div class="kpi-sub">Action required</div></div>
+        <div class="card"><div class="kpi-label">Offline (&gt;5m)</div><div class="kpi-val val-warn" id="kOff">0</div><div class="kpi-sub">No recent heartbeat</div></div>
+        <div class="card"><div class="kpi-label">Blocks (24h)</div><div class="kpi-val" id="kBlocks">0</div><div class="kpi-sub">Firewall + DNS + AI DLP</div></div>
+      </div>
+
+      <!-- ARCHITECTURAL SVG GRAPHS -->
+      <div class="grid-2">
+        <div class="card">
+          <div class="section-head" style="margin-bottom:14px;">
+            <span style="font-family:var(--serif);font-size:18px;">Layer Enforcement Coverage</span>
+            <span class="kicker">Live Fleet Ratio</span>
           </div>
-          <script>
-            let fleetData = [];
-            let activeFilter = 'all';
-            const saved = sessionStorage.getItem('ironshroud_fleet_token') || '';
-            document.getElementById('tokenInput').value = saved;
-            function saveTokenAndLoad() {
-              sessionStorage.setItem('ironshroud_fleet_token', document.getElementById('tokenInput').value.trim());
-              loadFleet();
-            }
-            function setFilter(f) { activeFilter = f; render(); }
-            async function exportCompliance() {
-              const tok = sessionStorage.getItem('ironshroud_fleet_token') || '';
-              if (!tok) return;
-              const res = await fetch('/api/v1/compliance-export', { headers: { 'Authorization': 'Bearer ' + tok } });
-              if (!res.ok) return;
-              const blob = await res.blob();
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement('a');
-              a.href = url;
-              a.download = 'ironshroud-compliance-evidence.json';
-              a.click();
-              URL.revokeObjectURL(url);
-            }
-            function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-            function pill(on, labelOn='ON', labelOff='OFF') {
-              return `<span class="pill ${on ? 'on' : 'off'}">${on ? labelOn : labelOff}</span>`;
-            }
-            async function loadFleet() {
-              const tok = sessionStorage.getItem('ironshroud_fleet_token') || '';
-              if (!tok) return;
-              try {
-                const res = await fetch('/api/v1/fleet', { headers: { 'Authorization': 'Bearer ' + tok } });
-                if (!res.ok) {
-                  document.getElementById('rows').innerHTML = `<tr><td colspan="10" class="empty">Auth failed (HTTP ${res.status}). Check IRONSHROUD_FLEET_TOKEN.</td></tr>`;
-                  return;
-                }
-                const json = await res.json();
-                fleetData = json.nodes || [];
-                render();
-              } catch (e) {
-                document.getElementById('rows').innerHTML = `<tr><td colspan="10" class="empty">Connection error: ${esc(e.message)}</td></tr>`;
-              }
-            }
-            function render() {
-              const q = (document.getElementById('searchBox').value || '').toLowerCase();
-              let comp = 0, deg = 0, off = 0, blk = 0;
-              fleetData.forEach(n => {
-                if (n.complianceStatus === 'compliant') comp++;
-                else if (n.complianceStatus === 'degraded') deg++;
-                else off++;
-                blk += (n.blocks24h || 0);
-              });
-              document.getElementById('kTotal').textContent = fleetData.length;
-              document.getElementById('kCompliant').textContent = comp;
-              document.getElementById('kDegraded').textContent = deg;
-              document.getElementById('kOffline').textContent = off;
-              document.getElementById('kBlocks').textContent = blk;
-              document.getElementById('fleetDot').className = 'dot' + (deg > 0 ? ' warn' : '');
+          <svg id="coverageChart" viewBox="0 0 520 175" width="100%" height="175" style="display:block;"></svg>
+        </div>
+        <div class="card">
+          <div class="section-head" style="margin-bottom:14px;">
+            <span style="font-family:var(--serif);font-size:18px;">Compliance Posture Breakdown</span>
+            <span class="kicker">Compliant vs Degraded</span>
+          </div>
+          <svg id="postureChart" viewBox="0 0 420 175" width="100%" height="175" style="display:block;"></svg>
+        </div>
+      </div>
 
-              const filtered = fleetData.filter(n => {
-                if (activeFilter !== 'all' && n.complianceStatus !== activeFilter) return false;
-                if (q && !(n.hostname + ' ' + n.os + ' ' + n.version).toLowerCase().includes(q)) return false;
-                return true;
-              });
-              if (!filtered.length) {
-                document.getElementById('rows').innerHTML = '<tr><td colspan="10" class="empty">No matching endpoints.</td></tr>';
-                return;
-              }
-              document.getElementById('rows').innerHTML = filtered.map(n => {
-                const st = n.complianceStatus === 'compliant'
-                  ? '<span class="pill on">COMPLIANT</span>'
-                  : n.complianceStatus === 'degraded'
-                    ? '<span class="pill off">DEGRADED</span>'
-                    : '<span class="pill offline">OFFLINE</span>';
-                return `<tr>
-                  <td>${st}</td><td><strong>${esc(n.hostname)}</strong></td><td>${esc(n.os)}</td><td>${esc(n.version)}</td>
-                  <td>${pill(n.firewallOn)}</td><td>${pill(n.privacyOn)}</td><td>${pill(n.threatBlockOn, 'BLOCK', 'AUDIT')}</td><td>${pill(n.dlpOn)}</td>
-                  <td>${n.blocks24h}</td><td>${esc(n.lastSeenUtc)}</td>
-                </tr>`;
-              }).join('');
-            }
-            if (saved) loadFleet();
-            setInterval(loadFleet, 15000);
-          </script>
-        </body>
-        </html>
-        """;
+      <!-- LIVE ENDPOINT PREVIEW TABLE -->
+      <div class="card">
+        <div class="toolbar" style="margin-bottom:14px;">
+          <div>
+            <div class="kicker">Live Heartbeat Telemetry</div>
+            <div style="font-family:var(--serif);font-size:19px;">Managed Workstations</div>
+          </div>
+          <div class="toolbar-group">
+            <input id="q" type="text" placeholder="Filter hostname or OS..." oninput="render()" style="width:200px" />
+            <button class="btn active" id="fAll" onclick="setFilter('all')">All</button>
+            <button class="btn" id="fOk" onclick="setFilter('compliant')">Compliant</button>
+            <button class="btn" id="fBad" onclick="setFilter('degraded')">Degraded</button>
+            <button class="btn" id="fOff" onclick="setFilter('offline')">Offline</button>
+          </div>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Status</th><th>Hostname</th><th>Organization</th><th>OS</th><th>Version</th>
+              <th>Firewall</th><th>Privacy DNS</th><th>Threat Block</th><th>PII DLP</th><th>Blocks (24h)</th><th>Last Seen (UTC)</th>
+            </tr>
+          </thead>
+          <tbody id="rows"><tr><td colspan="11" style="color:var(--ink-muted)">Connect with your Fleet Bearer Token or send a test heartbeat from IronShroud Enterprise.</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ENDPOINTS VIEW -->
+    <div class="container hidden" id="view-endpoints">
+      <div class="section-head">
+        <div><div class="kicker">Endpoint Directory</div><h1 class="page-title">Connected Workstations &amp; Policy Drift</h1></div>
+        <button class="btn" onclick="loadFleet()">Refresh Now</button>
+      </div>
+      <div class="card">
+        <p style="color:var(--ink-sec);margin-bottom:12px;">Workstations report lightweight health metadata every 60 seconds via authenticated <span class="mono">POST /api/v1/heartbeat</span>. Zero prompts, zero user files, and zero browsing history ever leave the device.</p>
+        <div class="code-block">POST /api/v1/heartbeat
+Authorization: Bearer &lt;IRONSHROUD_FLEET_TOKEN&gt;
+Content-Type: application/json</div>
+      </div>
+    </div>
+
+    <!-- COMPLIANCE VIEW -->
+    <div class="container hidden" id="view-compliance">
+      <div class="section-head">
+        <div><div class="kicker">Audit-Ready Evidence</div><h1 class="page-title">SOC2 · ISO 27001 · GDPR Evidence Export</h1></div>
+        <button class="btn btn-primary" onclick="exportCompliance()">Download Signed JSON Evidence</button>
+      </div>
+      <div class="card">
+        <p style="color:var(--ink-sec);margin-bottom:12px;">Generates a deterministic compliance bundle containing fleet-wide OS firewall status, DoH encryption status, 2-way PII DLP enforcement, and a SHA-256 integrity hash for external auditors.</p>
+        <div class="code-block">Controls attested:
+- CC6.1 / ISO 27001 A.8.20 — Endpoint OS Firewall &amp; Egress Enforcement
+- CC6.6 / ISO 27001 A.8.22 — Encrypted DoH Privacy DNS (VPN-Safe)
+- CC6.7 / ISO 27001 A.8.12 — 2-Way AI Gateway PII/Secrets DLP &amp; MCP Pinning
+- CC7.2 / ISO 27001 A.8.16 — Local AI Agent Runtime Guard &amp; Denial Circuit Breaker</div>
+      </div>
+    </div>
+
+    <!-- SOVEREIGN PRIVATE INFRA VIEW -->
+    <div class="container hidden" id="view-infra">
+      <div class="section-head">
+        <div><div class="kicker">Air-Gapped &amp; Client-VPC Architecture</div><h1 class="page-title">Private ThreatBridge, ThinRelay &amp; DKG Topology</h1></div>
+      </div>
+      <div class="card">
+        <p style="color:var(--ink-sec);margin-bottom:10px;">High-security organizations can run IronShroud in <strong>Strict Air-Gapped</strong> mode (zero external traffic) or <strong>Private VPC Mirror</strong> mode (one-way signed ThreatBridge Bloom pull into the corporate DMZ, zero outbound disclosure from developer workstations).</p>
+        <div class="code-block"># Self-hosted Fleet Console container
+docker run -d --name ironshroud-fleet -p 8443:8443 \
+  -v ironshroud_fleet:/data \
+  -e IRONSHROUD_FLEET_TOKEN="&lt;strong-32-char-secret&gt;" \
+  ironshroud-fleet:latest</div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="statusbar">
+    <span>IronShroud Enterprise Fleet Console · Zero-Cloud SQLite WAL</span>
+    <span id="statusFoot">Ready · Waiting for connection</span>
+  </footer>
+</div>
+
+<script>
+let allNodes = [];
+let activeFilter = 'all';
+const tokInput = document.getElementById('token');
+tokInput.value = sessionStorage.getItem('is_fleet_tok') || '';
+
+function openView(name, el) {
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  if (el) el.classList.add('active');
+  ['overview', 'endpoints', 'compliance', 'infra'].forEach(v => {
+    document.getElementById('view-' + v).classList.toggle('hidden', v !== name);
+  });
+}
+
+function saveAndLoad() {
+  sessionStorage.setItem('is_fleet_tok', tokInput.value.trim());
+  loadFleet();
+}
+
+function setFilter(f) {
+  activeFilter = f;
+  ['fAll','fOk','fBad','fOff'].forEach(id => document.getElementById(id).classList.remove('active'));
+  const map = { all: 'fAll', compliant: 'fOk', degraded: 'fBad', offline: 'fOff' };
+  document.getElementById(map[f]).classList.add('active');
+  render();
+}
+
+async function loadFleet() {
+  const err = document.getElementById('err');
+  err.textContent = '';
+  const tok = tokInput.value.trim();
+  if (!tok) { err.textContent = 'Enter your Fleet Bearer Token to load live endpoints.'; return; }
+  try {
+    const res = await fetch('/api/v1/fleet', { headers: { 'Authorization': 'Bearer ' + tok } });
+    if (!res.ok) { err.textContent = 'Unauthorized or error (' + res.status + '). Check Fleet Bearer Token.'; return; }
+    const data = await res.json();
+    allNodes = data.nodes || [];
+    document.getElementById('statusFoot').textContent = 'Connected · ' + allNodes.length + ' endpoint(s) synced at ' + new Date().toISOString().slice(11,19) + ' UTC';
+    render();
+  } catch (e) {
+    err.textContent = 'Connection error: ' + e.message;
+  }
+}
+
+async function exportCompliance() {
+  const err = document.getElementById('err');
+  err.textContent = '';
+  const tok = tokInput.value.trim();
+  if (!tok) { err.textContent = 'Connect with your Fleet Bearer Token first.'; return; }
+  try {
+    const res = await fetch('/api/v1/compliance-export', { headers: { 'Authorization': 'Bearer ' + tok } });
+    if (!res.ok) { err.textContent = 'Export failed (' + res.status + ').'; return; }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'ironshroud-compliance-evidence.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  } catch (e) {
+    err.textContent = 'Export error: ' + e.message;
+  }
+}
+
+function drawGraphs(nodes, ok, bad, off) {
+  const total = Math.max(1, nodes.length);
+  const layers = [
+    { label: 'OS Firewall Shield', count: nodes.filter(n => n.firewallOn).length, color: '#2D9B70' },
+    { label: 'Privacy DNS (DoH)', count: nodes.filter(n => n.privacyOn).length, color: '#2D9B70' },
+    { label: 'ThreatShield Block', count: nodes.filter(n => n.threatBlockOn).length, color: '#C9A25B' },
+    { label: '2-Way AI PII DLP', count: nodes.filter(n => n.dlpOn).length, color: '#ECEAE4' },
+  ];
+  let svg = '';
+  layers.forEach((l, i) => {
+    const y = 14 + i * 38;
+    const pct = nodes.length ? Math.round((l.count * 100) / total) : 0;
+    const w = Math.max(4, Math.round((pct / 100) * 280));
+    svg += `<text x="0" y="${y + 12}" fill="#A6A39B" font-size="11.5" font-family="Segoe UI, sans-serif">${l.label}</text>`;
+    svg += `<rect x="155" y="${y + 5}" width="280" height="5" rx="1" fill="rgba(236,234,228,0.10)" />`;
+    if (pct > 0) svg += `<rect x="155" y="${y + 5}" width="${w}" height="5" rx="1" fill="${l.color}" />`;
+    svg += `<text x="515" y="${y + 12}" text-anchor="end" fill="#ECEAE4" font-size="11.5" font-weight="600">${pct}% (${l.count}/${nodes.length})</text>`;
+  });
+  document.getElementById('coverageChart').innerHTML = svg;
+
+  // Posture bar breakdown
+  const maxP = Math.max(1, ok, bad, off);
+  const cols = [
+    { name: 'Compliant', val: ok, color: '#2D9B70' },
+    { name: 'Degraded', val: bad, color: '#C8414B' },
+    { name: 'Offline', val: off, color: '#C9A25B' },
+  ];
+  let pSvg = '<line x1="20" y1="138" x2="400" y2="138" stroke="rgba(236,234,228,0.18)" stroke-width="1" />';
+  cols.forEach((c, i) => {
+    const x = 58 + i * 124;
+    const h = c.val > 0 ? Math.max(10, Math.round((c.val / maxP) * 96)) : 4;
+    const y = 138 - h;
+    pSvg += `<rect x="${x}" y="${y}" width="54" height="${h}" rx="2" fill="${c.val > 0 ? c.color : 'rgba(236,234,228,0.08)'}" />`;
+    pSvg += `<text x="${x + 27}" y="${y - 8}" text-anchor="middle" fill="#ECEAE4" font-size="13" font-family="Georgia, serif">${c.val}</text>`;
+    pSvg += `<text x="${x + 27}" y="158" text-anchor="middle" fill="#A6A39B" font-size="10.5" letter-spacing="1">${c.name.toUpperCase()}</text>`;
+  });
+  document.getElementById('postureChart').innerHTML = pSvg;
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function render() {
+  const q = (document.getElementById('q').value || '').toLowerCase();
+  let ok = 0, bad = 0, off = 0, blocks = 0;
+  for (const n of allNodes) {
+    if (n.complianceStatus === 'compliant') ok++;
+    else if (n.complianceStatus === 'degraded') bad++;
+    else off++;
+    blocks += (n.blocks24h || 0);
+  }
+  document.getElementById('kTotal').textContent = allNodes.length;
+  document.getElementById('kOk').textContent = ok;
+  document.getElementById('kBad').textContent = bad;
+  document.getElementById('kOff').textContent = off;
+  document.getElementById('kBlocks').textContent = blocks;
+  document.getElementById('navTotal').textContent = allNodes.length;
+  document.getElementById('navBad').textContent = bad;
+
+  drawGraphs(allNodes, ok, bad, off);
+
+  const filtered = allNodes.filter(n => {
+    if (activeFilter !== 'all' && n.complianceStatus !== activeFilter) return false;
+    if (q && !(n.hostname || '').toLowerCase().includes(q) && !(n.os || '').toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  const tb = document.getElementById('rows');
+  if (!filtered.length) {
+    tb.innerHTML = '<tr><td colspan="11" style="color:var(--ink-muted)">No matching endpoints. Click "Send Test Heartbeat" in IronShroud Desktop &rarr; Enterprise &rarr; License &amp; Admin to register this workstation live.</td></tr>';
+    return;
+  }
+  const flag = (v) => v ? '<span style="color:#6AD2A6">ON</span>' : '<span style="color:#E8A2A8">OFF</span>';
+  tb.innerHTML = filtered.map(n => {
+    const cls = n.complianceStatus === 'compliant' ? 'b-ok' : (n.complianceStatus === 'degraded' ? 'b-bad' : 'b-off');
+    return `<tr>
+      <td><span class="badge ${cls}"><span class="dot"></span>${esc(n.complianceStatus)}</span></td>
+      <td><strong>${esc(n.hostname)}</strong></td>
+      <td>${esc(n.organization || '—')}</td>
+      <td>${esc(n.os)}</td>
+      <td class="mono">${esc(n.version)}</td>
+      <td>${flag(n.firewallOn)}</td>
+      <td>${flag(n.privacyOn)}</td>
+      <td>${flag(n.threatBlockOn)}</td>
+      <td>${flag(n.dlpOn)}</td>
+      <td class="mono">${n.blocks24h || 0}</td>
+      <td class="mono">${esc((n.lastSeenUtc || '').replace('T',' ').slice(0,19))}</td>
+    </tr>`;
+  }).join('');
+}
+
+drawGraphs([], 0, 0, 0);
+if (tokInput.value) loadFleet();
+setInterval(() => { if (tokInput.value) loadFleet(); }, 15000);
+</script>
+</body>
+</html>
+""";
 }
