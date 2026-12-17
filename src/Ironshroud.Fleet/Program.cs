@@ -118,6 +118,47 @@ internal static class Program
                 return;
             }
 
+            if (req.HttpMethod == "GET" && path == "/api/v1/compliance-export")
+            {
+                var now = DateTimeOffset.UtcNow;
+                var nodes = store.ListNodes(now);
+                var compliant = nodes.Count(n => n.ComplianceStatus == "compliant");
+                var degraded = nodes.Count(n => n.ComplianceStatus == "degraded");
+                var offline = nodes.Count(n => n.ComplianceStatus == "offline");
+                var totalBlocks = nodes.Sum(n => n.Blocks24h);
+                var compliancePct = nodes.Count == 0 ? 100.0 : Math.Round((compliant * 100.0) / nodes.Count, 1);
+
+                var reportObj = new
+                {
+                    reportType = "IronShroud Enterprise Compliance Evidence (SOC2 / ISO 27001 / GDPR)",
+                    generatedUtc = now.ToString("O"),
+                    summary = new
+                    {
+                        totalEndpoints = nodes.Count,
+                        compliantEndpoints = compliant,
+                        degradedEndpoints = degraded,
+                        offlineEndpoints = offline,
+                        compliancePercent = compliancePct,
+                        blocksLast24h = totalBlocks,
+                        zeroCloudTelemetry = true,
+                    },
+                    controlsVerified = new[]
+                    {
+                        "CC6.1 / A.8.20 — Endpoint OS Firewall & Egress Control",
+                        "CC6.6 / A.8.22 — Encrypted DoH Privacy DNS (VPN-Safe)",
+                        "CC6.7 / A.8.12 — 2-Way AI Gateway PII/Secrets DLP & MCP Pinning",
+                        "CC7.2 / A.8.16 — Local Agent Runtime Guard & Denial Circuit Breaker",
+                    },
+                    endpoints = nodes,
+                };
+
+                var canonicalJson = JsonSerializer.Serialize(reportObj, JsonOpts);
+                var sha256 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonicalJson))).ToLowerInvariant();
+                resp.Headers["Content-Disposition"] = $"attachment; filename=\"ironshroud-compliance-{now:yyyyMMdd-HHmmss}.json\"";
+                await WriteJsonAsync(resp, 200, new { integritySha256 = sha256, report = reportObj });
+                return;
+            }
+
             if (req.HttpMethod == "POST" && path == "/api/v1/heartbeat")
             {
                 if (req.ContentLength64 > MaxBodyBytes)

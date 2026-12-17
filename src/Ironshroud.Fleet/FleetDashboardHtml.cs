@@ -74,6 +74,7 @@ internal static class FleetDashboardHtml
               <button onclick="setFilter('degraded')">Degraded</button>
               <button onclick="setFilter('offline')">Offline</button>
               <button onclick="loadFleet()">Refresh</button>
+              <button class="primary" onclick="exportCompliance()">Export Compliance Evidence (SOC2 / ISO 27001)</button>
             </div>
 
             <div class="table-wrap">
@@ -101,6 +102,19 @@ internal static class FleetDashboardHtml
               loadFleet();
             }
             function setFilter(f) { activeFilter = f; render(); }
+            async function exportCompliance() {
+              const tok = sessionStorage.getItem('ironshroud_fleet_token') || '';
+              if (!tok) return;
+              const res = await fetch('/api/v1/compliance-export', { headers: { 'Authorization': 'Bearer ' + tok } });
+              if (!res.ok) return;
+              const blob = await res.blob();
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = 'ironshroud-compliance-evidence.json';
+              a.click();
+              URL.revokeObjectURL(url);
+            }
             function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
             function pill(on, labelOn='ON', labelOff='OFF') {
               return `<span class="pill ${on ? 'on' : 'off'}">${on ? labelOn : labelOff}</span>`;
