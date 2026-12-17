@@ -1,0 +1,17 @@
+# IronShroud Self-Hosted Enterprise Fleet Console
+# Runs strictly inside the customer's own VPC — zero cloud telemetry.
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /src
+COPY . .
+RUN dotnet publish src/Ironshroud.Fleet/Ironshroud.Fleet.csproj -c Release -o /app/publish
+
+FROM mcr.microsoft.com/dotnet/runtime:10.0 AS runtime
+WORKDIR /app
+RUN adduser --disabled-password --gecos "" ironshroud && mkdir -p /data && chown ironshroud:ironshroud /data
+COPY --from=build /app/publish .
+USER ironshroud
+ENV IRONSHROUD_FLEET_LISTEN="http://+:8443/" \
+    IRONSHROUD_FLEET_DB="/data/fleet.db"
+EXPOSE 8443
+VOLUME ["/data"]
+ENTRYPOINT ["dotnet", "ironshroud-fleet.dll"]

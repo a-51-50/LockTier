@@ -23,6 +23,8 @@ public sealed record EnterpriseManagedPolicy
     public bool ForceInboundPiiDlp { get; init; }
     public bool RequireGatewayAuth { get; init; }
     public string? AllowedRelayHost { get; init; }
+    public string? FleetEndpoint { get; init; }
+    public string? FleetToken { get; init; }
     public string StatusMessage { get; init; } = "No Enterprise managed policy active.";
 
     public static EnterpriseManagedPolicy Inactive(string reason = "No Enterprise managed policy active.") =>
@@ -83,6 +85,19 @@ public sealed record EnterpriseManagedPolicy
                 allowedRelayHost = null;
             }
 
+            var fleetEndpoint = ReadString(root, "fleetEndpoint");
+            if (!string.IsNullOrWhiteSpace(fleetEndpoint))
+            {
+                if (!Uri.TryCreate(fleetEndpoint, UriKind.Absolute, out var fUri) ||
+                    !(string.Equals(fUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
+                      (string.Equals(fUri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) && fUri.IsLoopback)))
+                {
+                    fleetEndpoint = null;
+                }
+            }
+
+            var fleetToken = ReadString(root, "fleetToken");
+
             return new EnterpriseManagedPolicy
             {
                 IsEnforced = true,
@@ -95,6 +110,8 @@ public sealed record EnterpriseManagedPolicy
                 ForceInboundPiiDlp = ReadBool(root, "forceInboundPiiDlp"),
                 RequireGatewayAuth = ReadBool(root, "requireGatewayAuth"),
                 AllowedRelayHost = allowedRelayHost,
+                FleetEndpoint = fleetEndpoint,
+                FleetToken = fleetToken,
                 StatusMessage = $"Enterprise managed policy enforced for {license.Organization}.",
             };
         }
