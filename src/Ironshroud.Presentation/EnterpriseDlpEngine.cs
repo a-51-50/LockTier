@@ -28,24 +28,31 @@ public sealed record EnterpriseDlpScanResult(
 public static class EnterpriseDlpEngine
 {
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan SiemRequestTimeout = TimeSpan.FromSeconds(5);
+    private static readonly SemaphoreSlim SiemConcurrencyGate = new(16, 16);
+
+    private static readonly Regex JsonUnicodeEscapeRegex = new(
+        @"\\u([0-9A-Fa-f]{4})",
+        RegexOptions.Compiled,
+        RegexTimeout);
 
     private static readonly Regex CardCandidateRegex = new(
-        @"\b(?:\d[ -]*?){13,19}\b",
+        @"\b(?:\d[ ._-]*?){13,19}\b",
         RegexOptions.Compiled,
         RegexTimeout);
 
     private static readonly Regex IbanRegex = new(
-        @"\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]{2,4}){3,8}\b",
-        RegexOptions.Compiled,
+        @"\b[A-Za-z]{2}\d{2}(?:[ -]?[A-Za-z0-9]{2,4}){3,8}\b",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase,
         RegexTimeout);
 
     private static readonly Regex UsSsnRegex = new(
-        @"\b(?!000|666|9\d{2})\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b",
+        @"\b(?!000|666|9\d{2})\d{3}[ -](?!00)\d{2}[ -](?!0000)\d{4}\b",
         RegexOptions.Compiled,
         RegexTimeout);
 
     private static readonly Regex EmailRegex = new(
-        @"\b[A-Za-z0-9._%+-]{2,}@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b",
+        @"\b[A-Za-z0-9._%+-]{1,}@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b",
         RegexOptions.Compiled,
         RegexTimeout);
 
@@ -94,12 +101,13 @@ public static class EnterpriseDlpEngine
         }
 
         var compact = new StringBuilder(candidate.Length);
-        foreach (var ch in candidate)
+        foreach (var rawCh in candidate)
         {
-            if (ch == ' ' || ch == '-')
+            if (rawCh == ' ' || rawCh == '-')
             {
                 continue;
             }
+            var ch = char.ToUpperInvariant(rawCh);
             if ((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9'))
             {
                 compact.Append(ch);
@@ -178,9 +186,22 @@ public static class EnterpriseDlpEngine
 
             foreach (var item in arr.EnumerateArray())
             {
-                var name = item.TryGetProperty("name", out var nEl) ? nEl.GetString() : null;
-                var pattern = item.TryGetProperty("pattern", out var pEl) ? pEl.GetString() : null;
-                var severity = item.TryGetProperty("severity", out var sEl) ? (sEl.GetString() ?? "high") : "high";
+                if (item.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                // K100: Guard against non-string JSON types (e.g. "name": 123) without throwing.
+                var rawName = item.TryGetProperty("name", out var nEl) && nEl.ValueKind == JsonValueKind.String
+                    ? nEl.GetString()
+                    : null;
+                var pattern = item.TryGetProperty("pattern", out var pEl) && pEl.ValueKind == JsonValueKind.String
+                    ? pEl.GetString()
+                    : null;
+                var severity = item.TryGetProperty("severity", out var sEl) && sEl.ValueKind == JsonValueKind.String
+                    ? (sEl.GetString() ?? "high")
+                    : "high";
+                var name = SanitizeRuleName(rawName);
                 if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(pattern))
                 {
                     continue;
@@ -188,8 +209,18 @@ public static class EnterpriseDlpEngine
 
                 try
                 {
-                    var regex = new Regex(pattern, RegexOptions.Compiled, RegexTimeout);
-                    rules.Add(new CustomDlpRule(name.Trim(), severity.Trim(), regex));
+                    // K93: Prefer linear-time NonBacktracking regex to neutralize ReDoS; fall back to
+                    // timeout-bounded Compiled only if the pattern uses lookarounds unsupported by NonBacktracking.
+                    Regex regex;
+                    try
+                    {
+                        regex = new Regex(pattern, RegexOptions.NonBacktracking, RegexTimeout);
+                    }
+                    catch (NotSupportedException)
+                    {
+                        regex = new Regex(pattern, RegexOptions.Compiled, RegexTimeout);
+                    }
+                    rules.Add(new CustomDlpRule(name, severity.Trim(), regex));
                 }
                 catch
                 {
@@ -216,6 +247,11 @@ public static class EnterpriseDlpEngine
             return new EnterpriseDlpScanResult(processed, 0, findings);
         }
 
+        // K91/K92: Normalize JSON \uXXXX escapes, NFKC, and zero-width characters so obfuscated
+        // PII/custom tokens cannot bypass Enterprise DLP or redaction.
+        var normalized = NormalizeForDetection(processed);
+        var scanNormalized = !string.Equals(normalized, processed, StringComparison.Ordinal);
+
         if (enablePiiDlp)
         {
             // 1. Luhn-validated payment card numbers (Visa/Mastercard/Amex/etc.)
@@ -235,12 +271,24 @@ public static class EnterpriseDlpEngine
                 }
                 return m.Value;
             });
+            if (cardMatches == 0 && scanNormalized)
+            {
+                foreach (Match m in CardCandidateRegex.Matches(normalized))
+                {
+                    if (PassesLuhnCheck(m.Value)) cardMatches++;
+                }
+                if (cardMatches > 0 && redact)
+                {
+                    processed = CardCandidateRegex.Replace(normalized, m => PassesLuhnCheck(m.Value) ? "[IRONSHROUD-REDACTED:PAYMENT-CARD]" : m.Value);
+                    redacted += cardMatches;
+                }
+            }
             if (cardMatches > 0)
             {
                 findings.Add($"Enterprise PII-DLP: Payment Card number ({cardMatches} match(es), Luhn-verified)");
             }
 
-            // 2. IBAN account numbers (compact & spaced, ISO 7064 mod-97 verified)
+            // 2. IBAN account numbers (compact & spaced, case-insensitive, ISO 7064 mod-97 verified)
             var ibanMatches = 0;
             processed = IbanRegex.Replace(processed, m =>
             {
@@ -257,12 +305,24 @@ public static class EnterpriseDlpEngine
                 }
                 return m.Value;
             });
+            if (ibanMatches == 0 && scanNormalized)
+            {
+                foreach (Match m in IbanRegex.Matches(normalized))
+                {
+                    if (PassesIbanMod97Check(m.Value)) ibanMatches++;
+                }
+                if (ibanMatches > 0 && redact)
+                {
+                    processed = IbanRegex.Replace(normalized, m => PassesIbanMod97Check(m.Value) ? "[IRONSHROUD-REDACTED:IBAN]" : m.Value);
+                    redacted += ibanMatches;
+                }
+            }
             if (ibanMatches > 0)
             {
                 findings.Add($"Enterprise PII-DLP: IBAN account number ({ibanMatches} match(es), mod-97 verified)");
             }
 
-            // 3. US SSN
+            // 3. US SSN (hyphenated or spaced)
             var ssnMatches = 0;
             processed = UsSsnRegex.Replace(processed, m =>
             {
@@ -274,12 +334,21 @@ public static class EnterpriseDlpEngine
                 }
                 return m.Value;
             });
+            if (ssnMatches == 0 && scanNormalized)
+            {
+                ssnMatches = UsSsnRegex.Count(normalized);
+                if (ssnMatches > 0 && redact)
+                {
+                    processed = UsSsnRegex.Replace(normalized, "[IRONSHROUD-REDACTED:US-SSN]");
+                    redacted += ssnMatches;
+                }
+            }
             if (ssnMatches > 0)
             {
                 findings.Add($"Enterprise PII-DLP: US SSN ({ssnMatches} match(es))");
             }
 
-            // 4. Personal email addresses (GDPR/HIPAA PII)
+            // 4. Personal email addresses (GDPR/HIPAA PII, including 1-char local part)
             var emailMatches = 0;
             processed = EmailRegex.Replace(processed, m =>
             {
@@ -291,6 +360,15 @@ public static class EnterpriseDlpEngine
                 }
                 return m.Value;
             });
+            if (emailMatches == 0 && scanNormalized)
+            {
+                emailMatches = EmailRegex.Count(normalized);
+                if (emailMatches > 0 && redact)
+                {
+                    processed = EmailRegex.Replace(normalized, "[IRONSHROUD-REDACTED:EMAIL]");
+                    redacted += emailMatches;
+                }
+            }
             if (emailMatches > 0)
             {
                 findings.Add($"Enterprise PII-DLP: Email address ({emailMatches} match(es))");
@@ -302,6 +380,7 @@ public static class EnterpriseDlpEngine
             foreach (var rule in customRules)
             {
                 var ruleMatches = 0;
+                var timedOut = false;
                 try
                 {
                     processed = rule.Pattern.Replace(processed, m =>
@@ -314,13 +393,27 @@ public static class EnterpriseDlpEngine
                         }
                         return m.Value;
                     });
+                    if (ruleMatches == 0 && scanNormalized)
+                    {
+                        ruleMatches = rule.Pattern.Count(normalized);
+                        if (ruleMatches > 0 && redact)
+                        {
+                            processed = rule.Pattern.Replace(normalized, $"[IRONSHROUD-REDACTED:{rule.Name.ToUpperInvariant()}]");
+                            redacted += ruleMatches;
+                        }
+                    }
                 }
                 catch (RegexMatchTimeoutException)
                 {
-                    // Guard against pathological inputs.
+                    // K93: Fail-closed on custom regex timeout instead of silently skipping the rule.
+                    timedOut = true;
                 }
 
-                if (ruleMatches > 0)
+                if (timedOut)
+                {
+                    findings.Add($"Enterprise Custom DLP [{rule.Name}]: evaluation timeout (blocked fail-closed)");
+                }
+                else if (ruleMatches > 0)
                 {
                     findings.Add($"Enterprise Custom DLP [{rule.Name}]: {ruleMatches} match(es)");
                 }
@@ -328,6 +421,55 @@ public static class EnterpriseDlpEngine
         }
 
         return new EnterpriseDlpScanResult(processed, redacted, findings);
+    }
+
+    private static string SanitizeRuleName(string? rawName)
+    {
+        if (string.IsNullOrWhiteSpace(rawName))
+        {
+            return string.Empty;
+        }
+
+        var sb = new StringBuilder(Math.Min(rawName.Length, 64));
+        foreach (var ch in rawName.Trim())
+        {
+            if (sb.Length >= 64) break;
+            if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')
+                || ch == ' ' || ch == '_' || ch == '-' || ch == '.')
+            {
+                sb.Append(ch);
+            }
+        }
+        return sb.ToString().Trim();
+    }
+
+    private static string NormalizeForDetection(string input)
+    {
+        var decoded = input;
+        if (decoded.Contains("\\u", StringComparison.Ordinal))
+        {
+            decoded = JsonUnicodeEscapeRegex.Replace(decoded, m =>
+            {
+                if (int.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var code))
+                {
+                    return ((char)code).ToString();
+                }
+                return m.Value;
+            });
+        }
+
+        var sb = new StringBuilder(decoded.Length);
+        foreach (var ch in decoded)
+        {
+            // Strip zero-width & soft-hyphen obfuscation characters (K91/K92).
+            if (ch == '\u200B' || ch == '\u200C' || ch == '\u200D' || ch == '\uFEFF' || ch == '\u00AD')
+            {
+                continue;
+            }
+            sb.Append(ch);
+        }
+
+        return sb.ToString().Normalize(NormalizationForm.FormKC);
     }
 
     public static async Task TryEmitSiemEventAsync(
@@ -351,8 +493,19 @@ public static class EnterpriseDlpEngine
             return;
         }
 
+        // K96: Bounded concurrency prevents slow/hanging SIEM collectors from exhausting sockets or RAM.
+        if (!await SiemConcurrencyGate.WaitAsync(0).ConfigureAwait(false))
+        {
+            return;
+        }
+
         try
         {
+            // K97: Never leak raw query strings (which may carry PII or prompts) to external SIEM telemetry.
+            var rawPath = path ?? "/";
+            var qIdx = rawPath.IndexOf('?');
+            var safePath = qIdx >= 0 ? rawPath[..qIdx] : rawPath;
+
             var payload = JsonSerializer.Serialize(new
             {
                 schema = "ironshroud.siem.event.v1",
@@ -362,16 +515,21 @@ public static class EnterpriseDlpEngine
                 tier = license.Tier,
                 direction,
                 action,
-                path,
+                path = safePath,
                 secrets_redacted = secretsRedacted,
                 findings,
             });
             using var content = new StringContent(payload, Encoding.UTF8, "application/json");
-            using var resp = await http.PostAsync(webhookUri, content).ConfigureAwait(false);
+            using var cts = new CancellationTokenSource(SiemRequestTimeout);
+            using var resp = await http.PostAsync(webhookUri, content, cts.Token).ConfigureAwait(false);
         }
         catch
         {
             // Never disrupt live AI traffic on transient SIEM webhook failures.
+        }
+        finally
+        {
+            SiemConcurrencyGate.Release();
         }
     }
 }
