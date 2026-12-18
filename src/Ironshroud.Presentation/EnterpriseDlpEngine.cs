@@ -56,7 +56,7 @@ public static class EnterpriseDlpEngine
         RegexTimeout);
 
     private static readonly Regex EmailRegex = new(
-        @"(?:""[A-Za-z0-9._%+\- ]{1,64}""|\b[A-Za-z0-9._%+\-]{1,64})@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.[\p{L}]{2,}\b",
+        @"(?:""[\p{L}\p{N}._%+\- ]{1,64}""|\b[\p{L}\p{N}._%+\-]{1,64})@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.[\p{L}]{2,}\b",
         RegexOptions.Compiled,
         RegexTimeout);
 
@@ -467,6 +467,11 @@ public static class EnterpriseDlpEngine
     private static string NormalizeForDetection(string input)
     {
         var decoded = input;
+        if (decoded.Contains(@"\/", StringComparison.Ordinal))
+        {
+            decoded = decoded.Replace(@"\/", "/", StringComparison.Ordinal);
+        }
+
         if (decoded.Contains("\\u", StringComparison.Ordinal))
         {
             decoded = JsonUnicodeEscapeRegex.Replace(decoded, m =>
@@ -489,18 +494,33 @@ public static class EnterpriseDlpEngine
             }
         }
 
-        var sb = new StringBuilder(decoded.Length);
-        foreach (var ch in decoded)
+        // K112: Apply NFKC first (fullwidth digits/letters -> ASCII), strip zero-width/format chars,
+        // map Unicode spaces (NBSP/NNBSP/thin/ideographic) to ' ' and Unicode dashes (en-dash/em-dash/minus) to '-'.
+        var nfkc = decoded.Normalize(NormalizationForm.FormKC);
+        var sb = new StringBuilder(nfkc.Length);
+        foreach (var ch in nfkc)
         {
-            // Strip zero-width & soft-hyphen obfuscation characters (K91/K92).
-            if (ch == '\u200B' || ch == '\u200C' || ch == '\u200D' || ch == '\uFEFF' || ch == '\u00AD')
+            if (ch is '\u200B' or '\u200C' or '\u200D' or '\u200E' or '\u200F' or '\u2060' or '\uFEFF' or '\u00AD')
             {
                 continue;
             }
+
+            if (ch == '\u00A0' || (char.IsWhiteSpace(ch) && ch != '\n' && ch != '\r' && ch != '\t'))
+            {
+                sb.Append(' ');
+                continue;
+            }
+
+            if (ch is >= '\u2010' and <= '\u2015' || ch == '\u2212' || ch == '\uFE58')
+            {
+                sb.Append('-');
+                continue;
+            }
+
             sb.Append(ch);
         }
 
-        return sb.ToString().Normalize(NormalizationForm.FormKC);
+        return sb.ToString();
     }
 
     public static async Task TryEmitSiemEventAsync(
