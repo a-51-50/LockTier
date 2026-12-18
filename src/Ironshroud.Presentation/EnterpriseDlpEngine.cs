@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-Commercial
 // Copyright (c) 2026 a-51-50. All rights reserved. Commercial Enterprise module — see LICENSE-COMMERCIAL.md.
+using System.Diagnostics;
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
@@ -27,6 +29,8 @@ public sealed record EnterpriseDlpScanResult(
 /// </summary>
 public static class EnterpriseDlpEngine
 {
+    public const int MaxCustomRules = 64;
+    private const long TotalCustomRulesBudgetMs = 250;
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan SiemRequestTimeout = TimeSpan.FromSeconds(5);
     private static readonly SemaphoreSlim SiemConcurrencyGate = new(16, 16);
@@ -37,22 +41,22 @@ public static class EnterpriseDlpEngine
         RegexTimeout);
 
     private static readonly Regex CardCandidateRegex = new(
-        @"\b(?:\d[ ._-]*?){13,19}\b",
+        @"\b(?:\d[\s._-]*?){13,19}\b",
         RegexOptions.Compiled,
         RegexTimeout);
 
     private static readonly Regex IbanRegex = new(
-        @"\b[A-Za-z]{2}\d{2}(?:[ -]?[A-Za-z0-9]{2,4}){3,8}\b",
+        @"\b[A-Za-z]{2}\d{2}(?:[\s._-]?[A-Za-z0-9]{2,4}){3,8}\b",
         RegexOptions.Compiled | RegexOptions.IgnoreCase,
         RegexTimeout);
 
     private static readonly Regex UsSsnRegex = new(
-        @"\b(?!000|666|9\d{2})\d{3}[ -](?!00)\d{2}[ -](?!0000)\d{4}\b",
+        @"\b(?!000|666|9\d{2})\d{3}[ \t.-](?!00)\d{2}[ \t.-](?!0000)\d{4}\b",
         RegexOptions.Compiled,
         RegexTimeout);
 
     private static readonly Regex EmailRegex = new(
-        @"\b[A-Za-z0-9._%+-]{1,}@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b",
+        @"(?:""[A-Za-z0-9._%+\- ]{1,64}""|\b[A-Za-z0-9._%+\-]{1,64})@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.[\p{L}]{2,}\b",
         RegexOptions.Compiled,
         RegexTimeout);
 
@@ -103,7 +107,7 @@ public static class EnterpriseDlpEngine
         var compact = new StringBuilder(candidate.Length);
         foreach (var rawCh in candidate)
         {
-            if (rawCh == ' ' || rawCh == '-')
+            if (char.IsWhiteSpace(rawCh) || rawCh == '-' || rawCh == '.' || rawCh == '_')
             {
                 continue;
             }
@@ -186,6 +190,10 @@ public static class EnterpriseDlpEngine
 
             foreach (var item in arr.EnumerateArray())
             {
+                if (rules.Count >= MaxCustomRules)
+                {
+                    break;
+                }
                 if (item.ValueKind != JsonValueKind.Object)
                 {
                     continue;
@@ -377,10 +385,22 @@ public static class EnterpriseDlpEngine
 
         if (customRules is not null && customRules.Count > 0)
         {
-            foreach (var rule in customRules)
+            var customBudget = Stopwatch.StartNew();
+            var limit = Math.Min(customRules.Count, MaxCustomRules);
+            for (var i = 0; i < limit; i++)
             {
+                var rule = customRules[i];
+                if (customBudget.ElapsedMilliseconds >= TotalCustomRulesBudgetMs)
+                {
+                    // K104: Shared wall-clock budget across all custom DLP rules prevents rule-count CPU amplification (fail-closed).
+                    findings.Add("Enterprise Custom DLP: total evaluation budget exceeded (blocked fail-closed)");
+                    break;
+                }
+
                 var ruleMatches = 0;
                 var timedOut = false;
+                var safeToken = SanitizeRuleName(rule.Name);
+                if (string.IsNullOrEmpty(safeToken)) safeToken = $"RULE_{i + 1}";
                 try
                 {
                     processed = rule.Pattern.Replace(processed, m =>
@@ -389,7 +409,7 @@ public static class EnterpriseDlpEngine
                         if (redact)
                         {
                             redacted++;
-                            return $"[IRONSHROUD-REDACTED:{rule.Name.ToUpperInvariant()}]";
+                            return $"[IRONSHROUD-REDACTED:{safeToken.ToUpperInvariant()}]";
                         }
                         return m.Value;
                     });
@@ -398,7 +418,7 @@ public static class EnterpriseDlpEngine
                         ruleMatches = rule.Pattern.Count(normalized);
                         if (ruleMatches > 0 && redact)
                         {
-                            processed = rule.Pattern.Replace(normalized, $"[IRONSHROUD-REDACTED:{rule.Name.ToUpperInvariant()}]");
+                            processed = rule.Pattern.Replace(normalized, $"[IRONSHROUD-REDACTED:{safeToken.ToUpperInvariant()}]");
                             redacted += ruleMatches;
                         }
                     }
@@ -411,11 +431,11 @@ public static class EnterpriseDlpEngine
 
                 if (timedOut)
                 {
-                    findings.Add($"Enterprise Custom DLP [{rule.Name}]: evaluation timeout (blocked fail-closed)");
+                    findings.Add($"Enterprise Custom DLP [{safeToken}]: evaluation timeout (blocked fail-closed)");
                 }
                 else if (ruleMatches > 0)
                 {
-                    findings.Add($"Enterprise Custom DLP [{rule.Name}]: {ruleMatches} match(es)");
+                    findings.Add($"Enterprise Custom DLP [{safeToken}]: {ruleMatches} match(es)");
                 }
             }
         }
@@ -430,17 +450,18 @@ public static class EnterpriseDlpEngine
             return string.Empty;
         }
 
-        var sb = new StringBuilder(Math.Min(rawName.Length, 64));
+        // K94/K103: Allow strictly JSON-safe & log-safe identifier chars [A-Za-z0-9_.-], max 32 chars.
+        var sb = new StringBuilder(Math.Min(rawName.Length, 32));
         foreach (var ch in rawName.Trim())
         {
-            if (sb.Length >= 64) break;
+            if (sb.Length >= 32) break;
             if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')
-                || ch == ' ' || ch == '_' || ch == '-' || ch == '.')
+                || ch == '_' || ch == '-' || ch == '.')
             {
                 sb.Append(ch);
             }
         }
-        return sb.ToString().Trim();
+        return sb.ToString();
     }
 
     private static string NormalizeForDetection(string input)
@@ -456,6 +477,16 @@ public static class EnterpriseDlpEngine
                 }
                 return m.Value;
             });
+        }
+
+        // K102: Decode application/x-www-form-urlencoded (%XX and +) so percent/plus-encoded PII cannot bypass DLP.
+        if (decoded.Contains('%', StringComparison.Ordinal) || decoded.Contains('+', StringComparison.Ordinal))
+        {
+            var urlDecoded = WebUtility.UrlDecode(decoded);
+            if (!string.IsNullOrEmpty(urlDecoded))
+            {
+                decoded = urlDecoded;
+            }
         }
 
         var sb = new StringBuilder(decoded.Length);

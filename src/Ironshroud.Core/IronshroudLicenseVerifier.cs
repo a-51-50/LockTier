@@ -180,6 +180,10 @@ public static class IronshroudLicenseVerifier
 
             var licenseId = root.TryGetProperty("license_id", out var idEl) ? (idEl.GetString() ?? string.Empty).Trim() : string.Empty;
             var org = root.TryGetProperty("org", out var orgEl) ? (orgEl.GetString() ?? string.Empty).Trim() : string.Empty;
+            if (ContainsControlChars(licenseId) || ContainsControlChars(org))
+            {
+                return IronshroudLicenseInfo.Community("License payload contains invalid control characters.");
+            }
             if (string.IsNullOrWhiteSpace(org))
             {
                 org = "Unknown Org";
@@ -199,9 +203,9 @@ public static class IronshroudLicenseVerifier
             }
 
             var tier = root.TryGetProperty("tier", out var tierEl) ? (tierEl.GetString() ?? string.Empty).Trim().ToLowerInvariant() : string.Empty;
-            if (!AllowedTiers.Contains(tier))
+            if (ContainsControlChars(tier) || !AllowedTiers.Contains(tier))
             {
-                return IronshroudLicenseInfo.Community($"License payload contains unsupported tier '{tier}'.");
+                return IronshroudLicenseInfo.Community("License payload contains unsupported or invalid tier.");
             }
 
             var seats = root.TryGetProperty("seats", out var seatsEl) && seatsEl.TryGetInt32(out var s) ? s : 0;
@@ -259,6 +263,10 @@ public static class IronshroudLicenseVerifier
                     var f = item.GetString();
                     if (!string.IsNullOrWhiteSpace(f))
                     {
+                        if (ContainsControlChars(f))
+                        {
+                            return IronshroudLicenseInfo.Community("License payload contains invalid control characters in features.");
+                        }
                         features.Add(f.Trim());
                     }
                 }
@@ -317,6 +325,24 @@ public static class IronshroudLicenseVerifier
         {
             return null;
         }
+    }
+
+    private static bool ContainsControlChars(string? value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return false;
+        }
+
+        foreach (var ch in value)
+        {
+            if (ch < 0x20 || ch == 0x7F)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static byte[] Base64UrlDecode(string input)
