@@ -43,26 +43,47 @@ internal static class FleetDashboardHtml
     --sans: 'Segoe UI Variable', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
     --mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
   }
-  [data-theme="light"] {
-    --canvas: #F5F3EE;
-    --rail: #EFECE5;
+  [data-theme="warm"] {
+    --canvas: #EAE5DB;
+    --rail: #E3DDD1;
+    --surface: #F5F1E9;
+    --surface-alt: #EBE5D9;
+    --card-bg: linear-gradient(180deg, #F6F2EA 0%, #EFEAE0 100%);
+    --status-bg: #DFD8CB;
+    --hairline: rgba(28, 26, 23, 0.12);
+    --hairline-strong: rgba(28, 26, 23, 0.25);
+    --ink: #1C1A17;
+    --ink-sec: #524D45;
+    --ink-muted: #7D776C;
+    --cta: #1F1D1A;
+    --cta-ink: #F5F1E9;
+    --emerald: #1F7A56;
+    --emerald-soft: rgba(31, 122, 86, 0.13);
+    --ruby: #B03540;
+    --ruby-soft: rgba(176, 53, 64, 0.12);
+    --amber: #A6792E;
+    --amber-soft: rgba(166, 121, 46, 0.13);
+  }
+  [data-theme="bright"] {
+    --canvas: #F6F7F9;
+    --rail: #EFF1F4;
     --surface: #FFFFFF;
-    --surface-alt: #F0EDE6;
-    --card-bg: linear-gradient(180deg, #FFFFFF 0%, #FAF8F4 100%);
-    --status-bg: #EAE6DD;
-    --hairline: rgba(18, 18, 22, 0.11);
-    --hairline-strong: rgba(18, 18, 22, 0.24);
-    --ink: #121215;
-    --ink-sec: #4A4843;
-    --ink-muted: #78746D;
-    --cta: #121215;
-    --cta-ink: #F7F5F0;
-    --emerald: #1E7E58;
-    --emerald-soft: rgba(30, 126, 88, 0.12);
-    --ruby: #B0303B;
-    --ruby-soft: rgba(176, 48, 59, 0.12);
-    --amber: #9E772E;
-    --amber-soft: rgba(158, 119, 46, 0.12);
+    --surface-alt: #F1F3F6;
+    --card-bg: linear-gradient(180deg, #FFFFFF 0%, #FAFBFD 100%);
+    --status-bg: #E9ECF0;
+    --hairline: rgba(17, 19, 24, 0.10);
+    --hairline-strong: rgba(17, 19, 24, 0.22);
+    --ink: #111318;
+    --ink-sec: #4B5260;
+    --ink-muted: #7A8291;
+    --cta: #111318;
+    --cta-ink: #FFFFFF;
+    --emerald: #187954;
+    --emerald-soft: rgba(24, 121, 84, 0.11);
+    --ruby: #B82E3A;
+    --ruby-soft: rgba(184, 46, 58, 0.11);
+    --amber: #A87620;
+    --amber-soft: rgba(168, 118, 32, 0.11);
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
@@ -362,8 +383,12 @@ internal static class FleetDashboardHtml
       <span class="brand-sub">Enterprise Fleet Console · Self-Hosted Client VPC</span>
     </div>
     <div class="auth-bar">
-      <button id="themeToggle" class="btn" type="button" onclick="toggleTheme()">Light Mode</button>
-      <input id="token" type="password" placeholder="Fleet Bearer Token" style="width:220px" />
+      <div style="display:inline-flex;border:1px solid var(--hairline-strong);border-radius:2px;overflow:hidden;">
+        <button id="tDark" class="btn" style="border:none;border-radius:0;padding:6px 10px;" type="button" onclick="applyTheme('dark')">Dark</button>
+        <button id="tWarm" class="btn" style="border:none;border-radius:0;padding:6px 10px;" type="button" onclick="applyTheme('warm')">Sovereign Light</button>
+        <button id="tBright" class="btn" style="border:none;border-radius:0;padding:6px 10px;" type="button" onclick="applyTheme('bright')">Bright</button>
+      </div>
+      <input id="token" type="password" placeholder="Fleet Bearer Token" style="width:210px" />
       <button class="btn btn-primary" onclick="saveAndLoad()">Connect</button>
     </div>
   </header>
@@ -509,15 +534,17 @@ const tokInput = document.getElementById('token');
 tokInput.value = sessionStorage.getItem('is_fleet_tok') || '';
 
 function applyTheme(theme) {
-  document.documentElement.setAttribute('data-theme', theme);
-  localStorage.setItem('is_fleet_theme', theme);
-  const btn = document.getElementById('themeToggle');
-  if (btn) btn.textContent = theme === 'light' ? 'Dark Mode' : 'Light Mode';
+  const valid = (theme === 'warm' || theme === 'bright') ? theme : 'dark';
+  document.documentElement.setAttribute('data-theme', valid);
+  localStorage.setItem('is_fleet_theme', valid);
+  ['tDark','tWarm','tBright'].forEach(id => {
+    const b = document.getElementById(id);
+    if (b) b.classList.remove('active');
+  });
+  const map = { dark: 'tDark', warm: 'tWarm', bright: 'tBright' };
+  const activeBtn = document.getElementById(map[valid]);
+  if (activeBtn) activeBtn.classList.add('active');
   if (typeof render === 'function') render();
-}
-function toggleTheme() {
-  const cur = document.documentElement.getAttribute('data-theme') || 'dark';
-  applyTheme(cur === 'light' ? 'dark' : 'light');
 }
 applyTheme(localStorage.getItem('is_fleet_theme') || 'dark');
 
@@ -580,12 +607,13 @@ async function exportCompliance() {
 }
 
 function drawGraphs(nodes, ok, bad, off) {
-  const isLight = document.documentElement.getAttribute('data-theme') === 'light';
-  const ink = isLight ? '#121215' : '#ECEAE4';
-  const inkSec = isLight ? '#4A4843' : '#A6A39B';
-  const track = isLight ? 'rgba(18,18,22,0.10)' : 'rgba(236,234,228,0.10)';
-  const axis = isLight ? 'rgba(18,18,22,0.20)' : 'rgba(236,234,228,0.18)';
-  const dlpColor = isLight ? '#121215' : '#ECEAE4';
+  const t = document.documentElement.getAttribute('data-theme') || 'dark';
+  const isLight = t === 'warm' || t === 'bright';
+  const ink = t === 'warm' ? '#1C1A17' : (t === 'bright' ? '#111318' : '#ECEAE4');
+  const inkSec = t === 'warm' ? '#524D45' : (t === 'bright' ? '#4B5260' : '#A6A39B');
+  const track = isLight ? 'rgba(28,26,23,0.10)' : 'rgba(236,234,228,0.10)';
+  const axis = isLight ? 'rgba(28,26,23,0.22)' : 'rgba(236,234,228,0.18)';
+  const dlpColor = ink;
 
   const total = Math.max(1, nodes.length);
   const layers = [
